@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zima '86</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#172637;color:white;font:16px system-ui;overflow:hidden;touch-action:none;user-select:none}
+canvas{display:block;width:100vw;height:100vh}
+#hud{position:absolute;top:15px;left:15px;right:15px;padding:14px;background:#172637cc;border-radius:12px;pointer-events:none}
+#controls{position:absolute;bottom:max(20px,env(safe-area-inset-bottom));left:0;right:0;display:flex;justify-content:center;flex-wrap:wrap;gap:6px}
+button{background:#edf4fa;color:#172637;border:0;border-radius:12px;padding:13px;font-size:20px;touch-action:none}
+button:active{background:#aac9e0}
+small{opacity:.8}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+<b>ZIMA '86 — Beta</b>
+<div id="info">Ładowanie zimowego osiedla...</div>
+<small>Strzałki: ruch · Sanki · Śnieżki · Kamera</small>
+</div>
+<div id="controls">
+<button data-k="ArrowLeft">◀</button>
+<button data-k="ArrowUp">▲</button>
+<button data-k="ArrowDown">▼</button>
+<button data-k="ArrowRight">▶</button>
+<button id="sled">🛷</button>
+<button id="snow">❄️</button>
+<button id="view">👁</button>
+</div>
+<script type="module">
+try {
+const T=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+const scene=new T.Scene();
+scene.background=new T.Color(0x8297b2);
+scene.fog=new T.FogExp2(0x8297b2,.009);
+const renderer=new T.WebGLRenderer({
+canvas:document.getElementById('c'),
+antialias:true
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));
+renderer.setSize(innerWidth,innerHeight);
+const camera=new T.PerspectiveCamera(65,innerWidth/innerHeight,.1,250);
+scene.add(new T.HemisphereLight(0xdceaff,0x7a8090,2));
+const sun=new T.DirectionalLight(0xffd7aa,2);
+sun.position.set(-40,30,-20);
+scene.add(sun);
+const h=(x,z)=>13*Math.exp(-(x*x/520+(z+10)**2/720));
+const materials=new Map();
+function material(color){
+if(!materials.has(color)){
+materials.set(color,new T.MeshStandardMaterial({color}));
+}
+return materials.get(color);
+}
+function mesh(g,color,x,y,z,parent=scene){
+const m=new T.Mesh(g,material(color));
+m.position.set(x,y,z);
+parent.add(m);
+return m;
+}
+function box(w,h,d,c,x,y,z,parent=scene){
+return mesh(new T.BoxGeometry(w,h,d),c,x,y,z,parent);
+}
+function sphere(r,c,x,y,z,parent=scene){
+return mesh(new T.SphereGeometry(r,12,8),c,x,y,z,parent);
+}
+let ground=new T.PlaneGeometry(220,220,100,100);
+ground.rotateX(-Math.PI/2);
+let a=ground.attributes.position;
+for(let i=0;i<a.count;i++){
+a.setY(i,h(a.getX(i),a.getZ(i)));
+}
+ground.computeVertexNormals();
+mesh(ground,0xe4edf5,0,0,0);
+
+// Bloki mieszkalne i balkony
+for(let side of [-1,1]){
+for(let j=0;j<5;j++){
+let x=side*43,z=j*27-55;
+box(13,18,23,0x9c9991,x,9,z);
+box(14,.6,24,0xf1f5fa,x,18.3,z);
+for(let f=0;f<6;f++){
+for(let w=0;w<7;w++){
+box(.15,1.3,1.7,
+Math.random()<.45?0xffc477:0x43556c,
+x-side*6.57,2+f*2.6,z-9+w*3);
+}
+}
+for(let f=1;f<6;f++){
+for(let w of [-6,3]){
+let y=1.3+f*2.6,xx=x-side*7;
+box(1.8,.18,2.5,0xb8b6ae,xx,y,z+w);
+box(.12,.75,2.5,0x777e81,xx-side*.85,y+.48,z+w);
+box(1.8,.10,2.5,0xe9eff5,xx,y+.14,z+w);
+}
+}
+box(.3,2.2,1.7,0x52616b,x-side*6.6,1.1,z);
+}
+}
+
+// Zasniezone drzewa
+for(let i=0;i<55;i++){
+let x=(Math.random()-.5)*155;
+let z=(Math.random()-.5)*150;
+if(Math.abs(x)<24)continue;
+let y=h(x,z);
+mesh(new T.CylinderGeometry(.22,.35,4,8),0x6c5040,x,y+2,z);
+for(let j=0;j<3;j++){
+mesh(new T.ConeGeometry(2.5-j*.5,4,8),
+j%2?0xcbd9df:0x486b61,x,y+3+j*1.6,z);
+}
+}
+
+// Trzepaki
+for(let z of [-48,-25,28,49]){
+let x=z<0?-30:30,y=h(x,z);
+for(let dx of [-1.6,1.6]){
+mesh(new T.CylinderGeometry(.07,.07,2.4,8),
+0x496b59,x+dx,y+1.2,z);
+}
+box(3.3,.12,.12,0x496b59,x,y+2.35,z);
+}
+
+// Samochody
+for(let j=0;j<9;j++){
+let x=j%2?36:-36,z=-58+j*14,y=h(x,z);
+let col=[0xb64232,0xc4ad65,0x779eac][j%3];
+box(1.65,.65,3,col,x,y+.65,z);
+box(1.5,.7,1.6,col,x,y+1.15,z-.2);
+box(1.4,.4,.05,0x344958,x,y+1.2,z+.63);
+for(let dx of [-.82,.82]){
+for(let dz of [-.95,.95]){
+let w=mesh(new T.CylinderGeometry(.32,.32,.18,12),
+0x262a30,x+dx,y+.32,z+dz);
+w.rotation.z=Math.PI/2;
+}
+}
+box(1.8,.12,3.1,0xe9f1f8,x,y+1.52,z-.1);
+}
+
+// Gracz i drewniane sanki
+const player=new T.Group();
+scene.add(player);
+const body=mesh(new T.CapsuleGeometry(.37,.65),
+0xa52d37,0,1,0,player);
+sphere(.32,0x263f65,0,1.85,0,player);
+const sled=new T.Group();
+player.add(sled);
+for(let x of [-.38,.38]){
+box(.09,.09,1.6,0x454b53,x,.12,0,sled);
+for(let z of [-.48,.48]){
+box(.09,.27,.09,0x79502e,x,.24,z,sled);
+}
+}
+for(let j=0;j<5;j++){
+box(.85,.1,.18,0x95623b,0,.35,j*.23-.46,sled);
+}
+
+// Rekawiczki
+const mittens=new T.Group();
+camera.add(mittens);
+scene.add(camera);
+for(let sign of [-1,1]){
+let m=mesh(new T.CapsuleGeometry(.13,.24),
+0x9c3434,sign*.38,-.32,-.75,mittens);
+m.rotation.z=sign*.4;
+}
+
+// Padajacy snieg
+const flakes=new Float32Array(3000);
+for(let i=0;i<flakes.length;i+=3){
+flakes[i]=(Math.random()-.5)*150;
+flakes[i+1]=Math.random()*55;
+flakes[i+2]=(Math.random()-.5)*150;
+}
+const sg=new T.BufferGeometry();
+sg.setAttribute('position',new T.BufferAttribute(flakes,3));
+scene.add(new T.Points(sg,new T.PointsMaterial({
+color:0xffffff,size:.16
+})));
+
+// Dzieci na podworku
+const kids=[];
+for(let i=0;i<9;i++){
+const g=new T.Group();
+scene.add(g);
+const col=[0x963b35,0x315c82,0x82703b][i%3];
+mesh(new T.CapsuleGeometry(.28,.45),col,0,.85,0,g);
+sphere(.25,0x454b68,0,1.48,0,g);
+const legs=[
+box(.18,.55,.2,0x343d49,-.15,.32,0,g),
+box(.18,.55,.2,0x343d49,.15,.32,0,g)
+];
+kids.push({g,legs,i,next:4+i*1.7});
+}
+
+// Pies
+const dog=new T.Group();
+scene.add(dog);
+box(.45,.45,.85,0x805a39,0,.52,0,dog);
+sphere(.25,0x805a39,0,.68,.49,dog);
+box(.24,.18,.25,0x503b2c,0,.59,.69,dog);
+const dogLegs=[];
+for(let x of [-.16,.16]){
+for(let z of [-.3,.3]){
+dogLegs.push(box(.12,.42,.12,0x62442e,x,.24,z,dog));
+}
+}
+const tail=box(.09,.09,.45,0x805a39,0,.68,-.58,dog);
+for(let x of [-.17,.17]){
+box(.12,.28,.13,0x503b2c,x,.86,.48,dog);
+}
+
+// Latarnie
+const lamps=[];
+for(let z=-65;z<70;z+=19){
+for(let x of [-30,30]){
+mesh(new T.CylinderGeometry(.07,.12,5,8),
+0x50545a,x,h(x,z)+2.5,z);
+const bulb=sphere(.24,0xffd19a,x,h(x,z)+5,z);
+bulb.material=new T.MeshStandardMaterial({
+color:0xffd19a,emissive:0xffb45d,emissiveIntensity:.5
+});
+lamps.push(bulb);
+}
+}
+
+// Dym i para
+const vc=document.createElement('canvas');
+vc.width=vc.height=64;
+const ctx=vc.getContext('2d');
+const gradient=ctx.createRadialGradient(32,32,0,32,32,32);
+gradient.addColorStop(0,'rgba(240,248,255,.55)');
+gradient.addColorStop(1,'rgba(240,248,255,0)');
+ctx.fillStyle=gradient;
+ctx.fillRect(0,0,64,64);
+const vapor=new T.CanvasTexture(vc);
+const smoke=[];
+for(let side of [-1,1]){
+for(let j=0;j<5;j++){
+let x=side*43,z=j*27-55;
+box(.8,1.2,.8,0x77716b,x,19,z);
+for(let k=0;k<3;k++){
+const sp=new T.Sprite(new T.SpriteMaterial({
+map:vapor,transparent:true,depthWrite:false
+}));
+scene.add(sp);
+smoke.push({sp,x,z,phase:k/3});
+}
+}
+}
+const breath=new T.Sprite(new T.SpriteMaterial({
+map:vapor,transparent:true,depthWrite:false
+}));
+scene.add(breath);
+
+// Dzwiek
+let audio;
+function startAudio(){
+try{
+if(!audio){
+audio=new (window.AudioContext||window.webkitAudioContext)();
+const b=audio.createBuffer(1,audio.sampleRate*3,audio.sampleRate);
+const d=b.getChannelData(0);
+for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+const n=audio.createBufferSource();
+const f=audio.createBiquadFilter();
+const g=audio.createGain();
+n.buffer=b;
+n.loop=true;
+f.type='lowpass';
+f.frequency.value=280;
+g.gain.value=.035;
+n.connect(f).connect(g).connect(audio.destination);
+n.start();
+}
+audio.resume();
+}catch(e){}
+}
+window.addEventListener('pointerdown',startAudio,{once:true});
+window.addEventListener('keydown',startAudio,{once:true});
+
+function crunch(){
+if(!audio||audio.state!=='running')return;
+const b=audio.createBuffer(1,Math.floor(audio.sampleRate*.12),audio.sampleRate);
+const d=b.getChannelData(0);
+for(let i=0;i<d.length;i++){
+d[i]=(Math.random()*2-1)*(1-i/d.length);
+}
+const n=audio.createBufferSource();
+const f=audio.createBiquadFilter();
+const g=audio.createGain();
+n.buffer=b;
+f.type='lowpass';
+f.frequency.value=850;
+g.gain.value=.12;
+n.connect(f).connect(g).connect(audio.destination);
+n.start();
+}
+
+// Sterowanie
+const keys={};
+let x=0,z=-6,v=0,angle=0,vx=0,vz=0;
+let riding=false,firstPerson=true;
+let hits=0,received=0,fallUntil=0;
+let notice='',noticeUntil=0;
+let called=false,last=0;
+const tracks=[],balls=[];
+const start=performance.now();
+let prev=start;
+function toggle(){
+riding=!riding;
+v=vx=vz=0;
+}
+function throwBall(){
+const b=sphere(.13,0xffffff,
+x+Math.sin(angle)*.6,h(x,z)+1.4,
+z+Math.cos(angle)*.6);
+balls.push({
+b,vx:Math.sin(angle)*16,
+vz:Math.cos(angle)*16,vy:5,own:true
+});
+}
+window.addEventListener('keydown',e=>{
+if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)){
+e.preventDefault();
+}
+keys[e.key.toLowerCase()]=true;
+if(!e.repeat&&e.key.toLowerCase()==='e')toggle();
+if(!e.repeat&&e.code==='Space')throwBall();
+if(!e.repeat&&e.key.toLowerCase()==='c')firstPerson=!firstPerson;
+});
+window.addEventListener('keyup',e=>{
+keys[e.key.toLowerCase()]=false;
+});
+document.querySelectorAll('[data-k]').forEach(b=>{
+b.onpointerdown=e=>{
+e.preventDefault();
+b.setPointerCapture(e.pointerId);
+keys[b.dataset.k.toLowerCase()]=true;
+};
+b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{
+keys[b.dataset.k.toLowerCase()]=false;
+};
+});
+document.getElementById('sled').onclick=toggle;
+document.getElementById('snow').onclick=throwBall;
+document.getElementById('view').onclick=()=>firstPerson=!firstPerson;
+window.addEventListener('blur',()=>{
+for(let k in keys)keys[k]=false;
+});
+
+function track(xx,zz){
+const m=mesh(new T.CircleGeometry(riding?.10:.17,8),
+0xb8c9da,xx,h(xx,zz)+.035,zz);
+m.rotation.x=-Math.PI/2;
+tracks.push(m);
+if(tracks.length>350){
+const q=tracks.shift();
+scene.remove(q);
+q.geometry.dispose();
+}
+}
+
+// Petla gry
+function frame(now){
+requestAnimationFrame(frame);
+let dt=Math.min(.04,(now-prev)/1000);
+prev=now;
+if(document.hidden)return;
+let forward=keys.arrowup||keys.w;
+let back=keys.arrowdown||keys.s;
+angle+=((keys.arrowleft||keys.a?1:0)-
+(keys.arrowright||keys.d?1:0))*dt*
+(riding?1.35/(1+Math.abs(v)*.035):2.4);
+let dx=Math.sin(angle),dz=Math.cos(angle);
+if(now<fallUntil){
+v=vx=vz=0;
+}else if(riding){
+let gx=(h(x+.2,z)-h(x-.2,z))/.4;
+let gz=(h(x,z+.2)-h(x,z-.2))/.4;
+vx+=(-gx*9.8+dx*(forward?2:0))*dt;
+vz+=(-gz*9.8+dz*(forward?2:0))*dt;
+let along=vx*dx+vz*dz;
+let grip=Math.min(1,dt*2.4);
+vx+=(dx*along-vx)*grip;
+vz+=(dz*along-vz)*grip;
+let drag=Math.exp(-dt*(back?3.2:.20));
+vx*=drag;
+vz*=drag;
+let speed=Math.hypot(vx,vz);
+if(speed>20){
+vx*=20/speed;
+vz*=20/speed;
+}
+v=Math.hypot(vx,vz);
+if(v>8&&Math.abs(vx*dz-vz*dx)>v*.75){
+fallUntil=now+1800;
+riding=false;
+vx=vz=v=0;
+notice='Wywrotka!';
+noticeUntil=fallUntil;
+}
+}else{
+v=forward?5:back?-3:0;
+vx=dx*v;
+vz=dz*v;
+}
+x=Math.max(-32,Math.min(32,x+vx*dt));
+z=Math.max(-75,Math.min(75,z+vz*dt));
+player.position.set(x,h(x,z),z);
+player.rotation.y=angle;
+player.rotation.z=now<fallUntil?1.2:0;
+sled.visible=riding;
+body.position.y=riding?.8:1;
+if(Math.abs(v)>.3&&now-last>150){
+track(x+.28*Math.cos(angle),z-.28*Math.sin(angle));
+if(riding){
+track(x-.28*Math.cos(angle),z+.28*Math.sin(angle));
+}else{
+crunch();
+}
+last=now;
+}
+
+// Sniezki
+for(let i=balls.length-1;i>=0;i--){
+const q=balls[i];
+q.vy-=9.8*dt;
+q.b.position.x+=q.vx*dt;
+q.b.position.z+=q.vz*dt;
+q.b.position.y+=q.vy*dt;
+const hit=q.own?
+kids.some(k=>q.b.position.distanceTo(
+k.g.position.clone().add(new T.Vector3(0,.9,0)))<.8):
+q.b.position.distanceTo(new T.Vector3(x,h(x,z)+1,z))<.8;
+if(hit){
+if(q.own){
+hits++;
+notice='Celny rzut!';
+}else{
+received++;
+notice='Dostales sniezka!';
+}
+noticeUntil=now+1600;
+}
+if(hit||Math.abs(q.b.position.x)>110||
+Math.abs(q.b.position.z)>110||
+q.b.position.y<h(q.b.position.x,q.b.position.z)){
+scene.remove(q.b);
+q.b.geometry.dispose();
+balls.splice(i,1);
+}
+}
+
+// Kamera
+player.visible=!firstPerson;
+mittens.visible=firstPerson;
+let eye=now<fallUntil?.45:riding?1.05:1.65;
+if(firstPerson){
+camera.position.set(x,h(x,z)+eye,z);
+camera.lookAt(x+dx*10,h(x,z)+eye-.9,z+dz*10);
+}else{
+camera.position.lerp(new T.Vector3(
+x-dx*7,h(x,z)+4.5,z-dz*7),.12);
+camera.lookAt(x+dx*3,h(x,z)+1,z+dz*3);
+}
+
+// Zimowy wiatr
+for(let i=0;i<flakes.length;i+=3){
+flakes[i+1]-=dt*2;
+flakes[i]+=dt*(.8+.6*Math.sin(now*.001));
+if(flakes[i]>75)flakes[i]=-75;
+if(flakes[i+1]<0)flakes[i+1]=55;
+}
+sg.attributes.position.needsUpdate=true;
+
+// Zapadajacy wieczor
+let dusk=Math.min(1,(now-start)/150000);
+scene.background.setRGB(
+.51-.36*dusk,.59-.39*dusk,.70-.40*dusk);
+scene.fog.color.copy(scene.background);
+sun.intensity=2-1.5*dusk;
+for(let l of lamps){
+l.material.emissiveIntensity=.5+2*dusk;
+}
+
+let elapsed=(now-start)/1000;
+
+// Dym z kominow
+for(let o of smoke){
+let t=(elapsed*.18+o.phase)%1;
+o.sp.position.set(o.x+t*5,19.6+t*7,o.z+t);
+o.sp.scale.setScalar(1+t*4);
+o.sp.material.opacity=.36*(1-t);
+}
+let bt=(elapsed*.45)%1;
+breath.position.set(
+x+dx*(.7+bt),
+h(x,z)+(riding?1:1.5)+bt*.3,
+z+dz*(.7+bt));
+breath.scale.setScalar(.25+bt*.7);
+breath.material.opacity=.22*Math.sin(bt*Math.PI);
+
+// Animacja psa
+let da=elapsed*.22;
+let ddx=22*Math.sin(da),ddz=20*Math.cos(da)+8;
+dog.position.set(ddx,h(ddx,ddz),ddz);
+dog.rotation.y=Math.atan2(22*Math.cos(da),-20*Math.sin(da));
+dogLegs.forEach((l,i)=>{
+l.rotation.x=.55*Math.sin(elapsed*10+i*Math.PI);
+});
+tail.rotation.y=.6*Math.sin(elapsed*8);
+
+// Animacja dzieci
+for(let k of kids){
+let t=elapsed*.19+k.i*2.4;
+let xx=18*Math.sin(t)+Math.sin(k.i)*8;
+let zz=25*Math.cos(t*.8)+k.i*2-12;
+k.g.position.set(xx,h(xx,zz),zz);
+k.g.rotation.y=Math.atan2(18*Math.cos(t),-20*Math.sin(t*.8));
+k.legs[0].rotation.x=.45*Math.sin(elapsed*7+k.i);
+k.legs[1].rotation.x=-k.legs[0].rotation.x;
+if(elapsed>k.next){
+k.next=elapsed+7+k.i%3;
+const b=sphere(.13,0xffffff,xx,h(xx,zz)+1.2,zz);
+let a=Math.atan2(x-xx,z-zz);
+balls.push({
+b,vx:Math.sin(a)*12,
+vz:Math.cos(a)*12,vy:5,own:false
+});
+}
+}
+
+// Mama wola na kolacje
+if(elapsed>90&&!called){
+called=true;
+if('speechSynthesis' in window){
+const u=new SpeechSynthesisUtterance(
+'Dzieciaki! Do domu! Kolacja gotowa! No juz, bo sie przeziebisz!');
+u.lang='pl-PL';
+u.rate=.92;
+u.pitch=1.12;
+const voice=speechSynthesis.getVoices().find(v=>v.lang.startsWith('pl'));
+if(voice)u.voice=voice;
+speechSynthesis.speak(u);
+}
+}
+document.getElementById('info').textContent=
+(riding?'Sanki':'Spacer')+
+' · '+Math.round(Math.abs(v)*3.6)+' km/h'+
+' · Trafienia: '+hits+' / '+received+
+(now<noticeUntil?' · '+notice:'')+
+(called?' · Mama: Do domu!':'');
+renderer.render(scene,camera);
+}
+requestAnimationFrame(frame);
+window.addEventListener('resize',()=>{
+renderer.setSize(innerWidth,innerHeight);
+camera.aspect=innerWidth/innerHeight;
+camera.updateProjectionMatrix();
+});
+}catch(error){
+document.getElementById('info').textContent=
+'Blad uruchamiania: '+error.message;
+}
+</script>
+</body>
+</html>
